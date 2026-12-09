@@ -17,6 +17,8 @@ module Crumble
         @max_concurrency.times { @semaphore.send(nil) }
         @active_reservations = {} of UInt64 => Reservation
         @active_reservations_lock = Mutex.new
+        @drain_lock = Mutex.new
+        @drained = false
         @reservation_sequence = 0_u64
         @stopping = false
       end
@@ -67,16 +69,30 @@ module Crumble
       end
 
       private def install_signal_handlers : Nil
-        Signal::TERM.trap { request_stop }
-        Signal::INT.trap { request_stop }
+        Signal::TERM.trap { stop_on_signal }
+        Signal::INT.trap { stop_on_signal }
+      end
+
+      private def stop_on_signal : Nil
+        request_stop
+        # The worker may run in a fiber while the main fiber is serving requests.
+        spawn do
+          drain
+          exit
+        end
       end
 
       private def drain(timeout : Time::Span = @shutdown_timeout) : Nil
-        deadline = Time.instant + timeout
-        until active_reservations.empty? || Time.instant >= deadline
-          sleep 1.millisecond
+        # Signal and start/shutdown paths can drain concurrently; release each reservation only once.
+        @drain_lock.synchronize do
+          return if @drained
+          deadline = Time.instant + timeout
+          until active_reservations.empty? || Time.instant >= deadline
+            sleep 1.millisecond
+          end
+          active_reservations.each(&.release)
+          @drained = true
         end
-        active_reservations.each(&.release)
       end
 
       private def track(reservation : Reservation) : UInt64?
