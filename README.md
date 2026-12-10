@@ -93,7 +93,7 @@ worker = Crumble::Jobs::Worker.new(max_concurrency: 4, shutdown_timeout: 30.seco
 worker.start
 ```
 
-`start` handles `SIGTERM` and `SIGINT` by stopping new reservations and waiting up to `shutdown_timeout` for active jobs. Reservations still running after the timeout are returned to the queue. `FileQueue` also recovers reservations abandoned by crashes or forced termination while preserving reservations locked by other live worker processes.
+`start` claims the process-wide `SIGTERM` and `SIGINT` handlers: it stops new reservations, waits up to `shutdown_timeout` for active jobs, and then exits the entire process. For custom application shutdown handling, embed the worker using `run_once` instead. Reservations still running after the timeout are returned to the queue. `FileQueue` also recovers reservations abandoned by crashes or forced termination while preserving reservations locked by other live worker processes.
 
 ## Development
 
